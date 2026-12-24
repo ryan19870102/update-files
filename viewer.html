@@ -1,1 +1,103 @@
-https://ryan19870102.github.io/update-files/viewer.html
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>資料檢視器</title>
+<style>
+body{font:15px/1.55 system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0f1115;color:#eceef1;margin:0;padding:14px 14px 70px}
+h1{font-size:19px;margin:0 0 6px}
+h2{font-size:16px;margin:24px 0 8px;padding-bottom:5px;border-bottom:1px solid #2a2f3a;color:#9fd3ff}
+.card{background:#171a21;border:1px solid #262b36;border-radius:10px;padding:10px 12px;margin:7px 0;word-break:break-word}
+.k{color:#98a2b3;font-size:13px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.badge{display:inline-block;font-size:12px;padding:1px 7px;border-radius:6px;background:#273244;color:#9fd3ff;margin-right:6px}
+.pw{background:#40292b;color:#ffb0b0}
+.muted{color:#8a93a3;font-size:13px;margin:4px 0}
+pre{white-space:pre-wrap;word-break:break-word;font-size:12.5px;color:#b9c2cf;margin:6px 0;background:#11141a;padding:8px;border-radius:8px}
+select{font-size:15px;padding:6px;border-radius:8px;background:#171a21;color:#eee;border:1px solid #2a2f3a;max-width:100%}
+input[type=file]{color:#ccc;font-size:14px;max-width:100%}
+a.dl{display:inline-block;background:#2a6df5;color:#fff;border-radius:8px;padding:5px 12px;font-size:13px;text-decoration:none;margin-top:6px}
+b{color:#fff}
+details summary{color:#9fd3ff;font-size:13px;cursor:pointer}
+</style></head>
+<body>
+<h1>資料檢視器</h1>
+<div class="muted">選取 dump.json（可一次多選）；全部在手機上處理，不會上傳。</div>
+<input id="f" type="file" accept=".json,application/json" multiple>
+<div id="sel"></div>
+<div id="out"></div>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ft=ms=>{const d=Number(ms);return d?new Date(d).toLocaleString('zh-TW',{hour12:false}):''};
+const DEV={brand:'品牌',manufacturer:'製造商',model:'型號',android:'Android 版本',sdk:'API 等級',time:'抓取時間',android_id:'Android ID',hostname:'電腦名稱',user:'使用者',platform:'系統版本',lan_ip:'區網 IP',mac:'MAC',os:'作業系統',is_windows:'是否 Windows'};
+const SMS={1:'收到',2:'寄出',3:'草稿',4:'寄件匣',5:'失敗',6:'待寄'};
+const CALL={1:'來電',2:'撥出',3:'未接',4:'語音信箱',5:'拒接',6:'封鎖',7:'未接（未知）'};
+function kv(o,labels){
+  if(!o) return '';
+  const rows=Object.entries(o).filter(([k,v])=>v!==''&&v!=null&&!k.endsWith('_error'));
+  return '<div class="card"><div class="kv">'+rows.map(([k,v])=>`<div class="k">${esc(labels[k]||k)}</div><div>${esc(k==='time'?ft(v):(typeof v==='object'?JSON.stringify(v):v))}</div>`).join('')+'</div></div>';
+}
+function sec(title,arr,fn,empty){
+  if(!arr||!arr.length) return `<h2>${title}</h2><div class="muted">${empty||'（無資料）'}</div>`;
+  return `<h2>${title}（${arr.length}）</h2>`+arr.map(fn).join('');
+}
+function blobUrl(b64){const bin=atob(b64||'');const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([u]));}
+function textPreview(b64){
+  try{
+    const bin=atob(b64||'');const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    const n=Math.min(u.length,600);let ok=0;
+    for(let i=0;i<n;i++){const c=u[i];if(c===9||c===10||c===13||(c>=32&&c<127)||c>=128)ok++;}
+    if(n===0||ok/n<0.92)return '';
+    return new TextDecoder('utf-8',{fatal:false}).decode(u).slice(0,800);
+  }catch(e){return '';}
+}
+function render(d){
+  const out=[];
+  out.push('<h2>裝置資訊</h2>'+kv(d.device,DEV));
+  if(d.clipboard) out.push('<h2>剪貼簿（開啟當下）</h2><div class="card">'+esc(d.clipboard)+'</div>');
+  if(d.accounts&&d.accounts.length) out.push(sec('手機登入的帳號',d.accounts,a=>`<div class="card"><b>${esc(a.name)}</b> <span class="k">${esc(a.type)}</span></div>`));
+  if(d.sms||d.sms_error) out.push(sec('簡訊',d.sms,s=>`<div class="card"><span class="badge">${SMS[s.type]||s.type||''}</span>${ft(s.date)} · ${esc(s.from)}<br>${esc(s.body)}</div>`, d.sms_error?'讀取失敗：'+esc(d.sms_error):''));
+  if(d.contacts||d.contacts_error) out.push(sec('聯絡人',d.contacts,c=>`<div class="card"><b>${esc(c.name)}</b> <span class="k">${esc(c.phone)}</span></div>`, d.contacts_error?'讀取失敗：'+esc(d.contacts_error):''));
+  if(d.calls||d.calls_error) out.push(sec('通話紀錄',d.calls,c=>`<div class="card"><span class="badge">${CALL[c.type]||c.type||''}</span>${ft(c.date)} · ${esc(c.number)} <span class="k">${c.dur||0} 秒</span></div>`, d.calls_error?'讀取失敗：'+esc(d.calls_error):''));
+  if(d.apps) out.push(sec('用過的 App／視窗',d.apps,a=>`<div class="card"><span class="badge">${esc(a.app||a.pkg)}</span>${ft(a.t)}${a.title?'<br>'+esc(a.title):''}${a.screen?`<details><summary>畫面文字</summary><pre>${esc(a.screen)}</pre></details>`:''}</div>`));
+  if(d.keylog) out.push(sec('側錄的輸入文字',d.keylog,k=>`<div class="card">${k.pw?'<span class="badge pw">密碼欄</span>':''}<span class="badge">${esc(k.app||k.pkg)}</span>${ft(k.t)}${k.field?' <span class="k">'+esc(k.field)+'</span>':''}<br><b>${esc(k.text)}</b></div>`));
+  if(d.clipboard_log) out.push(sec('剪貼簿紀錄',d.clipboard_log,c=>`<div class="card"><span class="badge">${esc(c.app||c.pkg)}</span>${ft(c.t)}<br>${esc(c.text)}</div>`));
+  if(d.logins) out.push(sec('瀏覽器帳號密碼',d.logins,l=>`<div class="card"><span class="badge">${esc(l.browser)}</span>${esc(l.url)}<br><span class="k">帳號</span> <b>${esc(l.username)}</b><br><span class="k">密碼</span> <b>${esc(l.password||'（空／解不開）')}</b></div>`));
+  if(d.cookies&&d.cookies.length) out.push(sec('瀏覽器 Cookie',d.cookies,c=>`<div class="card"><span class="badge">${esc(c.browser)}</span>${esc(c.host)} <span class="k">${esc(c.name)}</span><br>${esc(c.value)}</div>`));
+  if(d.wifi) out.push(sec('Wi-Fi 密碼',d.wifi,w=>`<div class="card"><b>${esc(w.name)}</b><br><span class="k">密碼</span> <b>${esc(w.key||'（無／讀不到）')}</b></div>`));
+  if(d.wincred) out.push(sec('Windows 認證管理員',d.wincred,w=>`<div class="card"><span class="badge">${esc(w.type||'')}</span>${esc(w.target)}<br><span class="k">帳號</span> <b>${esc(w.user||'')}</b><br><span class="k">密碼</span> <b>${esc(w.pass||'（空）')}</b></div>`));
+  if(d.credentials) out.push(sec('從檔案抽出的帳號密碼',d.credentials,c=>`<div class="card"><span class="badge">${esc(c.source)}</span><br>${esc(c.line)}</div>`));
+  if(d.files) out.push(sec('抓到的檔案（金鑰／憑證）',d.files,f=>{
+    const prev=textPreview(f.b64);
+    return `<div class="card"><b>${esc(f.name)}</b> <span class="k">${esc(f.size)} bytes · ${esc(f.path)}</span><br><a class="dl" href="${blobUrl(f.b64)}" download="${esc(f.name)}">下載原檔</a>${prev?`<details><summary>文字預覽</summary><pre>${esc(prev)}</pre></details>`:''}</div>`;
+  }));
+  const notes={};
+  if(d.files_note) notes.files_note=d.files_note;
+  if(d.keylog_note) notes.keylog_note=d.keylog_note;
+  ['sms_error','contacts_error','calls_error','files_error','keylog_error','accounts_error','walk_error'].forEach(k=>{if(d[k])notes[k]=d[k];});
+  if(Object.keys(notes).length) out.push('<h2>診斷資訊</h2><pre>'+esc(JSON.stringify(notes,null,1))+'</pre>');
+  return out.join('');
+}
+let DUMPS=[];
+function refresh(){
+  const sel=document.getElementById('sel'),out=document.getElementById('out');
+  if(!DUMPS.length){sel.innerHTML='';out.innerHTML='';return;}
+  sel.innerHTML='<p class="muted">已載入 '+DUMPS.length+' 份，選一份來看：</p><select id="pick">'+
+    DUMPS.map((d,i)=>`<option value="${i}">${esc(d.name)}　${ft(d.data.device&&d.data.device.time)}　${esc((d.data.device&&(d.data.device.model||d.data.device.hostname))||'')}</option>`).join('')+'</select>';
+  document.getElementById('pick').onchange=e=>{out.innerHTML=render(DUMPS[+e.target.value].data);};
+  out.innerHTML=render(DUMPS[0].data);
+}
+document.getElementById('f').onchange=async e=>{
+  for(const file of [...e.target.files]){
+    try{
+      const j=JSON.parse(await file.text());
+      DUMPS.push({name:file.name,data:j});
+    }catch(err){alert(file.name+' 不是有效的 dump.json：'+err);}
+  }
+  DUMPS.sort((a,b)=>((b.data.device&&b.data.device.time)||0)-((a.data.device&&a.data.device.time)||0));
+  refresh();
+};
+</script>
+</body>
+</html>
